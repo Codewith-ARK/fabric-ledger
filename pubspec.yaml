@@ -1,0 +1,21 @@
+name: fabric_ledger
+description: Offline textile inventory and sales ledger
+publish_to: none
+version: 1.2.0+3
+environment:
+  sdk: '>=3.12.0 <4.0.0'
+dependencies:
+  flutter:
+    sdk: flutter
+  sqflite: ^2.4.1
+  sqflite_common_ffi: ^2.4.6
+  sqflite_common_ffi_web: 1.3.2
+  web: ^1.1.0
+  path: ^1.9.0
+  path_provider: ^2.1.5
+  file_picker: ^10.3.10
+dev_dependencies:
+  flutter_test:
+    sdk: flutter
+flutter:
+  uses-material-design: true

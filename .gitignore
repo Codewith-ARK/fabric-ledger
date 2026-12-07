@@ -1,0 +1,13 @@
+.dart_tool/
+.flutter-plugins*
+build/
+.idea/
+*.iml
+*.sqlite
+*.sqlite3
+*.db
+*.db-wal
+*.db-shm
+*.jks
+*.keystore
+android/key.properties
