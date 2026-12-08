@@ -35,7 +35,7 @@ jobs:
             output: build/windows/x64/runner/Release
           - target: android
             os: ubuntu-latest
-            output: build/app/outputs/flutter-apk/app-release.apk
+            output: build/distribution/android
           - target: web
             os: ubuntu-latest
             output: build/web
@@ -68,31 +68,41 @@ jobs:
       - name: Build Windows
         if: matrix.target == 'windows'
         run: flutter build windows --release
-      - name: Build Android
+      - name: Build and verify Android APK
         if: matrix.target == 'android'
-        run: flutter build apk --release --build-number=${{ github.run_number }}
-      - name: Sign and verify Android APK
-        if: matrix.target == 'android' && github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v'))
         shell: bash
         env:
-          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
-          KS_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
-          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEYSTORE_B64: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && secrets.ANDROID_KEYSTORE_BASE64 || '' }}
+          KS_PASSWORD: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && secrets.ANDROID_KEYSTORE_PASSWORD || '' }}
+          KEY_PASSWORD: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && secrets.ANDROID_KEY_PASSWORD || '' }}
+          KEY_ALIAS: ${{ github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || github.ref == 'refs/heads/master' || startsWith(github.ref, 'refs/tags/v')) && secrets.ANDROID_KEY_ALIAS || '' }}
         run: |
           set -euo pipefail
-          if [[ -z "$KEYSTORE_B64" || -z "$KS_PASSWORD" || -z "$KEY_PASSWORD" || -z "$KEY_ALIAS" ]]; then
-            echo "::error::Configure all four Android signing secrets before publishing."
+          mkdir -p build/distribution/android
+          out="$PWD/build/distribution/android/fabric-ledger-android.apk"
+          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
+          test -x "$signer"
+          if [[ -n "$KEYSTORE_B64" && -n "$KS_PASSWORD" && -n "$KEY_PASSWORD" && -n "$KEY_ALIAS" ]]; then
+            flutter build apk --release --build-number=${{ github.run_number }}
+            keyfile=$(mktemp)
+            trap 'rm -f "$keyfile"' EXIT
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$keyfile"
+            "$signer" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASSWORD --key-pass env:KEY_PASSWORD --out "$out" build/app/outputs/flutter-apk/app-release.apk
+            echo 'Persistent release key' > build/distribution/android/signing-mode.txt
+          elif [[ -z "$KEYSTORE_B64" && -z "$KS_PASSWORD" && -z "$KEY_PASSWORD" && -z "$KEY_ALIAS" ]]; then
+            if [[ "$GITHUB_REF" == refs/tags/v* && "$GITHUB_REF_NAME" != *-* ]]; then
+              echo '::error::Stable Android releases require all four signing secrets.'
+              exit 1
+            fi
+            echo '::warning::No signing secrets configured. Building a debug-signed testing APK; updates across runners may be incompatible.'
+            flutter build apk --debug --build-number=${{ github.run_number }}
+            cp build/app/outputs/flutter-apk/app-debug.apk "$out"
+            echo 'Debug-signed testing APK (not a production build; signing key may change between CI runs)' > build/distribution/android/signing-mode.txt
+          else
+            echo '::error::Android signing secrets are partially configured. Set all four or remove all four for testing builds.'
             exit 1
           fi
-          keyfile=$(mktemp)
-          trap 'rm -f "$keyfile"' EXIT
-          printf '%s' "$KEYSTORE_B64" | base64 -d > "$keyfile"
-          signer=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort -V | tail -1)
-          apk=build/app/outputs/flutter-apk/app-release.apk
-          "$signer" sign --ks "$keyfile" --ks-key-alias "$KEY_ALIAS" --ks-pass env:KS_PASSWORD --key-pass env:KEY_PASSWORD --out "$apk.signed" "$apk"
-          "$signer" verify --verbose --print-certs "$apk.signed"
-          mv "$apk.signed" "$apk"
+          "$signer" verify --verbose --print-certs "$out"
       - name: Build web
         if: matrix.target == 'web'
         run: flutter build web --release --base-href "/${{ github.event.repository.name }}/app/"
@@ -138,7 +148,8 @@ jobs:
             echo "::error::Release already exists; published assets are immutable. Use a new version tag."
             exit 1
           fi
-          gh release create "$tag" release/* --target "$GITHUB_SHA" --title "Fabric Ledger $tag" --generate-notes "${flags[@]}"
+          signing=$(cat artifacts/fabric-ledger-android/signing-mode.txt)
+          gh release create "$tag" release/* --target "$GITHUB_SHA" --title "Fabric Ledger $tag" --notes "Android signing: $signing. Back up your inventory before changing signing identities." --generate-notes "${flags[@]}"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
   pages:
     needs: [build, publish]

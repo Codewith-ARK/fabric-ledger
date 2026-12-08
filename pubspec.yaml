@@ -1,7 +1,7 @@
 name: fabric_ledger
 description: Offline textile inventory and sales ledger
 publish_to: none
-version: 2.0.0-rc.2+7
+version: 2.0.0-rc.3+8
 environment:
   sdk: '>=3.12.0 <4.0.0'
 dependencies:
@@ -17,6 +17,7 @@ dependencies:
   pdf: ^3.11.3
   excel: ^4.0.6
 dev_dependencies:
+  flutter_lints: ^6.0.0
   flutter_test:
     sdk: flutter
 flutter:

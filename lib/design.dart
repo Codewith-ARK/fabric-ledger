@@ -1,5 +1,14 @@
 import 'package:flutter/material.dart';
 
+/// Shared spacing tokens for adaptive layout widgets.
+abstract final class LedgerSpace {
+  static const double xxs = 4;
+  static const double xs = 8;
+  static const double sm = 12;
+  static const double md = 16;
+  static const double lg = 24;
+}
+
 ThemeData ledgerTheme(Brightness brightness) {
   final dark = brightness == Brightness.dark;
   final scheme = ColorScheme.fromSeed(seedColor: const Color(0xff365c49), brightness: brightness);

@@ -1,4 +1,4 @@
-# Fabric Ledger 2.0.0-rc.2
+# Fabric Ledger 2.0.0-rc.3
 
 Local-first textile inventory and sales manager, incrementally updated from the v1.4 source archive. Flutter Material 3, forest-green theme, adaptive navigation and records, SQLite, PKR. **This is the single consolidated v2.0 release candidate, not a verified production executable.**
 
@@ -9,7 +9,7 @@ Use the **Releases** section on the repository home page for compiled Android, W
 ## Upgrade with GitHub Actions (recommended)
 
 1. Before updating, export a database backup from the current v1.4 app. Do not clear browser site data or uninstall the application if it contains real data.
-2. Merge the extracted package at the repository root, including the hidden `.github` folder, `lib`, `test`, `tools`, `pubspec.yaml`, `web`, and docs. Preserve any platform runners or independent fixes from your working repo. The supplied `.github/workflows/build.yml` now adds release publishing, Android signing and optional Pages deployment. Configure the signing secrets before publishing.
+2. Merge the extracted package at the repository root, including the hidden `.github` folder, `lib`, `test`, `tools`, `pubspec.yaml`, `web`, and docs. Preserve any platform runners or independent fixes from your working repo. The supplied `.github/workflows/build.yml` now adds release publishing, Android signing and optional Pages deployment. Signing secrets are optional for development prereleases; stable Android releases require them. Debug-signed APKs may not support updates across CI runs.
 3. Commit to a test branch and open a pull request, or manually dispatch the existing workflow. The validation job runs dependency resolution, Flutter analysis and tests before builds. Successful build jobs provide Windows portable, Android APK and web artifacts. Download the complete Windows release directory including DLLs and data, not just the EXE.
 4. Check the release checklist and test on the isolated demo or a disposable copy of your real database. Do not install over your only live copy until the checks pass. After a successful migration, v1.4 cannot open the upgraded database without restoring its pre-upgrade backup.
 5. Once CI resolves dependencies, commit the generated `pubspec.lock` to the repo for reproducible application builds. A lockfile was not generated in the authoring environment.
