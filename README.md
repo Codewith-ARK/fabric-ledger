@@ -44,3 +44,19 @@ Remove generated template `test/widget_test.dart` if present; it does not apply 
 
 ## v1.2: GitHub Actions cloud builds
 Create a private GitHub repository and commit all project files, including `.github/workflows/build.yml`. In Actions, select Fabric Ledger builds and Run workflow (or push to main/master). Validation must pass before Windows, Android and web builds run in parallel. Download artifacts from the successful run summary. Windows: extract the entire artifact and run the EXE alongside its DLLs and data directory. Install the Visual C++ redistributable if required. Android: extract the APK; this is a test distribution, not a production signing setup. Web: serve the extracted static files via HTTP/HTTPS, not file://. Artifacts expire after 14 days. This workflow uses the current stable Flutter channel, which must satisfy the Dart SDK constraint in pubspec.yaml; it has not yet been executed. No automatic public hosting or release publishing is configured. Private repository build minutes may be metered.
+
+## v1.3 — adaptive Material 3 release
+
+- Shared Material 3 theme, native navigation drawer/rail, responsive metric cards.
+- Paginated desktop tables and stacked labelled mobile records.
+- Direct purchase/sale actions from catalog, live remaining stock and FIFO estimates.
+- Existing SQLite schema, storage paths and GitHub Actions workflow retained.
+- Added adaptive table widget tests. Flutter execution is required to verify this release.
+
+## v1.4 — workflow and dashboard release
+
+- Overview: animated period revenue and gross profit, current inventory totals, daily paired bars including negative gross profit, ranked fabrics, actionable low-stock list, recent sales, and empty-workspace onboarding. Period controls affect sales performance, not current stock totals.
+- Inventory: active / low stock / archived / all filters; tap fabric name to view remaining FIFO batches and lifetime sales and open restock/sale/edit actions.
+- Transactions: previous purchase/sale rate prefilled in PKR per meter when available; verify it before saving. Starting a transaction on an empty catalog opens product creation and resumes the transaction after successful creation.
+- Material 3 theme and existing storage, schema and CI workflow retained. No new dependencies.
+- Added dashboard period and responsive widget tests. Flutter/Dart SDK unavailable in the authoring environment; compilation, tests and device rendering remain unverified until CI runs.
