@@ -6,22 +6,24 @@ import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 import 'package:file_picker/file_picker.dart';
 import '../store.dart';
 
-Future<Store> openStore() async {
+Future<Store> openStore({bool demo=false}) async {
   if (Platform.isWindows || Platform.isLinux || Platform.isMacOS) {
     sqfliteFfiInit();
     final dir = await getApplicationSupportDirectory();
     await dir.create(recursive: true);
-    return Store.open(p.join(dir.path, 'fabric.sqlite'), factory: databaseFactoryFfi);
+    return Store.open(p.join(dir.path, demo?'fabric-demo.sqlite':'fabric.sqlite'), factory: databaseFactoryFfi);
   }
   final dir = await getApplicationSupportDirectory();
   await dir.create(recursive: true);
-  return Store.open(p.join(dir.path, 'fabric.sqlite'));
+  return Store.open(p.join(dir.path, demo?'fabric-demo.sqlite':'fabric.sqlite'));
 }
 
 Future<bool> saveExport(String name, List<int> bytes) async {
   final path = await FilePicker.platform.saveFile(
     fileName: name, bytes: Uint8List.fromList(bytes));
-  return path != null;
+  if(path==null)return false;
+  if(Platform.isWindows||Platform.isLinux||Platform.isMacOS)await File(path).writeAsBytes(bytes,flush:true);
+  return true;
 }
 
 Future<List<int>> backupBytes(Store store) async {
@@ -37,4 +39,12 @@ Future<List<int>> backupBytes(Store store) async {
   }
 }
 const backupFilename = 'fabric-backup.sqlite';
-const storageHelp = 'To restore, close the app and replace the database file with a verified backup. Keep a copy of the current database first.';
+const storageHelp = 'Portable JSON backups can be restored in Settings. Daily native backups are stored in the backups folder beside the database while the app is open. Keep an external copy.';
+
+Future<bool> autoBackup(Store store,int retention) async {
+  final base=await getApplicationSupportDirectory(),dir=Directory(p.join(base.path,'backups'));
+  await dir.create(recursive:true);final today=DateTime.now().toIso8601String().substring(0,10),file=File(p.join(dir.path,'fabric-$today.json'));
+  if(!await file.exists()){final temp=File('${file.path}.tmp');await temp.writeAsString(await store.snapshot(),flush:true);await temp.rename(file.path);}
+  final files=(await dir.list().toList()).whereType<File>().where((f)=>RegExp(r'^fabric-\d{4}-\d{2}-\d{2}\.json$').hasMatch(p.basename(f.path))).toList()..sort((a,b)=>b.path.compareTo(a.path));
+  for(final f in files.skip(retention)){await f.delete();}return true;
+}
