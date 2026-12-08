@@ -321,7 +321,7 @@ class _InvoiceEditorState extends State<_InvoiceEditor> {
       paid = TextEditingController();
   int? contact, draftId;
   String payment = 'Cash';
-  String? error;
+  String? error, confirmation;
   bool busy = false, saved = false;
   late List<RowData> products, batches, historySales;
   @override
@@ -443,6 +443,7 @@ class _InvoiceEditorState extends State<_InvoiceEditor> {
     setState(() {
       busy = true;
       error = null;
+      confirmation = null;
     });
     bool committed = false;
     try {
@@ -511,10 +512,8 @@ class _InvoiceEditorState extends State<_InvoiceEditor> {
         invoiceDiscount.text = '0';
         draftId = null;
         busy = false;
+        confirmation = 'Invoice #$id saved';
       });
-      ScaffoldMessenger.maybeOf(
-        context,
-      )?.showSnackBar(SnackBar(content: Text('Invoice #$id saved')));
     } catch (e) {
       if (mounted) {
         if (committed) {
@@ -913,26 +912,73 @@ class _InvoiceEditorState extends State<_InvoiceEditor> {
         ),
       ],
     );
-    if (MediaQuery.sizeOf(context).width < 600) {
-      return Dialog.fullscreen(
-        child: Scaffold(
-          appBar: AppBar(title: Text(title), automaticallyImplyLeading: false),
-          body: SafeArea(
-            child: SingleChildScrollView(
-              padding: const EdgeInsets.all(16),
-              child: form,
+    final actions = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.end,
+      children: [
+        if (confirmation case final message?)
+          Padding(
+            padding: const EdgeInsets.only(bottom: LedgerSpace.xs),
+            child: Semantics(
+              liveRegion: true,
+              child: Text(
+                message,
+                style: TextStyle(color: Theme.of(context).colorScheme.primary),
+              ),
             ),
           ),
-          bottomNavigationBar: SafeArea(
-            child: Padding(padding: const EdgeInsets.all(12), child: buttons),
-          ),
-        ),
-      );
-    }
-    return AlertDialog(
-      title: Text(title),
-      content: SizedBox(width: 660, child: SingleChildScrollView(child: form)),
-      actions: [buttons],
+        buttons,
+      ],
+    );
+    final size = MediaQuery.sizeOf(context);
+    final compact = size.width < 600;
+    final scrollActions =
+        MediaQuery.viewInsetsOf(context).bottom > 0 || size.height < 520;
+    return PopScope<bool>(
+      canPop: !busy && !saved,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && saved && !busy) Navigator.pop(context, true);
+      },
+      child: compact
+          ? Dialog.fullscreen(
+              child: Scaffold(
+                appBar: AppBar(
+                  title: Text(title),
+                  automaticallyImplyLeading: false,
+                ),
+                body: SafeArea(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(LedgerSpace.md),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: [
+                        form,
+                        if (scrollActions) ...[
+                          const SizedBox(height: LedgerSpace.md),
+                          actions,
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+                bottomNavigationBar: scrollActions
+                    ? null
+                    : SafeArea(
+                        child: Padding(
+                          padding: const EdgeInsets.all(LedgerSpace.sm),
+                          child: actions,
+                        ),
+                      ),
+              ),
+            )
+          : AlertDialog(
+              title: Text(title),
+              content: SizedBox(
+                width: 660,
+                child: SingleChildScrollView(child: form),
+              ),
+              actions: [actions],
+            ),
     );
   }
 }
@@ -983,6 +1029,7 @@ Future<bool> returnDialog(
           barrierDismissible: false,
           builder: (ctx) => StatefulBuilder(
             builder: (ctx, set) => AlertDialog(
+              scrollable: true,
               title: Text(
                 incoming
                     ? 'Return fabric to supplier'
@@ -1109,6 +1156,7 @@ class _Invoices extends StatefulWidget {
 
 class _InvoicesState extends State<_Invoices> {
   late Future<List<RowData>> data;
+  String? error;
   @override
   void initState() {
     super.initState();
@@ -1116,7 +1164,12 @@ class _InvoicesState extends State<_Invoices> {
   }
 
   void reload() {
-    if (mounted) setState(() => data = widget.store.invoices());
+    if (mounted) {
+      setState(() {
+        error = null;
+        data = widget.store.invoices();
+      });
+    }
   }
 
   Future<void> details(RowData i) async {
@@ -1145,131 +1198,145 @@ class _InvoicesState extends State<_Invoices> {
           ],
         ['Total', '', '', rs(total)],
       ];
+      String? detailsError;
       await showDialog<void>(
         context: context,
-        builder: (ctx) => AlertDialog(
-          title: Text(title),
-          content: SizedBox(
-            width: 560,
-            child: SingleChildScrollView(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text('${dateLabel(i)} · ${text(i, 'status')}'),
-                  Text(
-                    'Contact: ${i['contact_name'] ?? 'Walk-in'} · ${text(i, 'payment')}',
-                  ),
-                  Text(
-                    'Net invoice: ${rs(balance['net']!)} · Settled: ${rs(balance['paid']!)}',
-                  ),
-                  Text(
-                    balance['balance']! < 0
-                        ? 'Refund due: ${rs(-balance['balance']!)}'
-                        : 'Outstanding: ${rs(balance['balance']!)}',
-                  ),
-                  for (final p in payments)
-                    ListTile(
-                      dense: true,
-                      title: Text(
-                        '${text(p, 'method')} · ${rs(integer(p, 'amount'))}',
-                      ),
-                      subtitle: Text(dateLabel(p)),
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, set) => AlertDialog(
+            title: Text(title),
+            content: SizedBox(
+              width: 560,
+              child: SingleChildScrollView(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (detailsError case final message?)
+                      _invoiceError(ctx, message),
+                    Text('${dateLabel(i)} · ${text(i, 'status')}'),
+                    Text(
+                      'Contact: ${i['contact_name'] ?? 'Walk-in'} · ${text(i, 'payment')}',
                     ),
-                  const SizedBox(height: 12),
-                  LedgerTable(headers, [
-                    for (final r in values) r.map((v) => Text(v)).toList(),
-                  ]),
-                  if (text(i, 'note').isNotEmpty) Text(text(i, 'note')),
-                ],
-              ),
-            ),
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('Close'),
-            ),
-            OutlinedButton(
-              onPressed: () async {
-                try {
-                  await exportDocument(
-                    title,
-                    headers,
-                    values,
-                    business: widget.business,
-                    note:
-                        '${dateLabel(i)} | ${text(i, 'status')} | ${i['contact_name'] ?? 'Walk-in'} | ${text(i, 'payment')} | Net ${rs(balance['net']!)} | Settled ${rs(balance['paid']!)} | Balance ${rs(balance['balance']!)}',
-                    logo: await widget.store.setting('business_logo', ''),
-                    address: await widget.store.setting('business_address', ''),
-                    phone: await widget.store.setting('business_phone', ''),
-                  );
-                } catch (e) {
-                  if (ctx.mounted) {
-                    ScaffoldMessenger.of(
-                      ctx,
-                    ).showSnackBar(SnackBar(content: Text('$e')));
-                  }
-                }
-              },
-              child: const Text('Export PDF'),
-            ),
-            if (balance['balance'] != 0)
-              OutlinedButton(
-                onPressed: () async {
-                  if (await paymentDialog(
-                    ctx,
-                    widget.store,
-                    integer(i, 'id'),
-                    balance['balance']!,
-                  )) {
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    reload();
-                    await widget.refresh();
-                  }
-                },
-                child: Text(
-                  balance['balance']! < 0 ? 'Record refund' : 'Record payment',
+                    Text(
+                      'Net invoice: ${rs(balance['net']!)} · Settled: ${rs(balance['paid']!)}',
+                    ),
+                    Text(
+                      balance['balance']! < 0
+                          ? 'Refund due: ${rs(-balance['balance']!)}'
+                          : 'Outstanding: ${rs(balance['balance']!)}',
+                    ),
+                    for (final p in payments)
+                      ListTile(
+                        dense: true,
+                        title: Text(
+                          '${text(p, 'method')} · ${rs(integer(p, 'amount'))}',
+                        ),
+                        subtitle: Text(dateLabel(p)),
+                      ),
+                    const SizedBox(height: 12),
+                    LedgerTable(headers, [
+                      for (final r in values) r.map((v) => Text(v)).toList(),
+                    ]),
+                    if (text(i, 'note').isNotEmpty) Text(text(i, 'note')),
+                  ],
                 ),
               ),
-            if (text(i, 'status') == 'posted')
+            ),
+            actions: [
               TextButton(
+                onPressed: () => Navigator.pop(ctx),
+                child: const Text('Close'),
+              ),
+              OutlinedButton(
                 onPressed: () async {
-                  final reason = await reasonDialog(
-                    ctx,
-                    'Reverse entire invoice?',
-                  );
-                  if (reason == null) return;
                   try {
-                    await widget.store.reverseInvoice(integer(i, 'id'), reason);
-                    if (ctx.mounted) Navigator.pop(ctx);
-                    reload();
-                    await widget.refresh();
+                    await exportDocument(
+                      title,
+                      headers,
+                      values,
+                      business: widget.business,
+                      note:
+                          '${dateLabel(i)} | ${text(i, 'status')} | ${i['contact_name'] ?? 'Walk-in'} | ${text(i, 'payment')} | Net ${rs(balance['net']!)} | Settled ${rs(balance['paid']!)} | Balance ${rs(balance['balance']!)}',
+                      logo: await widget.store.setting('business_logo', ''),
+                      address: await widget.store.setting(
+                        'business_address',
+                        '',
+                      ),
+                      phone: await widget.store.setting('business_phone', ''),
+                    );
                   } catch (e) {
                     if (ctx.mounted) {
-                      ScaffoldMessenger.of(
-                        ctx,
-                      ).showSnackBar(SnackBar(content: Text('$e')));
+                      set(() => detailsError = '$e');
                     }
                   }
                 },
-                child: const Text('Reverse invoice'),
+                child: const Text('Export PDF'),
               ),
-          ],
+              if (balance['balance'] != 0)
+                OutlinedButton(
+                  onPressed: () async {
+                    if (await paymentDialog(
+                      ctx,
+                      widget.store,
+                      integer(i, 'id'),
+                      balance['balance']!,
+                    )) {
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      reload();
+                      await widget.refresh();
+                    }
+                  },
+                  child: Text(
+                    balance['balance']! < 0
+                        ? 'Record refund'
+                        : 'Record payment',
+                  ),
+                ),
+              if (text(i, 'status') == 'posted')
+                TextButton(
+                  onPressed: () async {
+                    final reason = await reasonDialog(
+                      ctx,
+                      'Reverse entire invoice?',
+                    );
+                    if (reason == null) return;
+                    try {
+                      await widget.store.reverseInvoice(
+                        integer(i, 'id'),
+                        reason,
+                      );
+                      if (ctx.mounted) Navigator.pop(ctx);
+                      reload();
+                      await widget.refresh();
+                    } catch (e) {
+                      if (ctx.mounted) {
+                        set(() => detailsError = '$e');
+                      }
+                    }
+                  },
+                  child: const Text('Reverse invoice'),
+                ),
+            ],
+          ),
         ),
       );
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(
-          context,
-        ).showSnackBar(SnackBar(content: Text('$e')));
+        setState(() => error = '$e');
       }
     }
   }
 
   @override
   Widget build(BuildContext context) => AlertDialog(
-    title: Text(widget.incoming ? 'Purchase invoices' : 'Sales invoices'),
+    title: Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(widget.incoming ? 'Purchase invoices' : 'Sales invoices'),
+        if (error case final message?) _invoiceError(context, message),
+      ],
+    ),
     content: SizedBox(
       width: 640,
       height: math.max(
@@ -1317,7 +1384,6 @@ class _InvoicesState extends State<_Invoices> {
                         tooltip: 'Discard draft',
                         icon: const Icon(Icons.delete_outline),
                         onPressed: () async {
-                          final messenger = ScaffoldMessenger.of(context);
                           final ok = await showDialog<bool>(
                             context: context,
                             builder: (ctx) => AlertDialog(
@@ -1341,9 +1407,7 @@ class _InvoicesState extends State<_Invoices> {
                               reload();
                               await widget.refresh();
                             } catch (e) {
-                              messenger.showSnackBar(
-                                SnackBar(content: Text('$e')),
-                              );
+                              if (mounted) setState(() => error = '$e');
                             }
                           }
                         },
@@ -1371,6 +1435,19 @@ class _InvoicesState extends State<_Invoices> {
     ],
   );
 }
+
+Widget _invoiceError(BuildContext context, String message) => Padding(
+  padding: const EdgeInsets.symmetric(vertical: LedgerSpace.xs),
+  child: Semantics(
+    liveRegion: true,
+    child: Text(
+      message,
+      style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+        color: Theme.of(context).colorScheme.error,
+      ),
+    ),
+  ),
+);
 
 Future<void> showContactLedger(
   BuildContext context,
