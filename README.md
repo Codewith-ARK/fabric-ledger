@@ -1,62 +1,55 @@
-# Fabric Ledger v1.2
-Local textile inventory and sales ledger. Flutter, SQLite, FIFO batch costing, PKR, metres/centimetres. This patch preserves the v1.0 database schema and UI, adds web support and separates native file access from browser code.
+# Fabric Ledger 2.0.0-rc.1
 
-## Quick start: Chrome
-Requires Flutter with Dart 3.12 or later (`flutter --version`). If needed, upgrade Flutter before running these commands. Extract the ZIP into a new directory. The web runner is included. From the project root:
+Local-first textile inventory and sales manager, incrementally updated from the v1.4 source archive. Flutter Material 3, forest-green theme, adaptive navigation and records, SQLite, PKR. **This is the single consolidated v2.0 release candidate, not a verified production executable.**
 
-```sh
-flutter pub get
-dart run sqflite_common_ffi_web:setup
-flutter run -d web-server --web-hostname localhost --web-port 8080
-```
+## Upgrade with GitHub Actions (recommended)
 
-Open http://localhost:8080 in your normal Chrome profile. Alternatively, Windows PowerShell: `powershell -ExecutionPolicy Bypass -File .\run-web.ps1`. Linux/macOS: `./run-web.sh`. First setup needs network access and generates `web/sqlite3.wasm` and `web/sqflite_sw.js`; neither binary is bundled. After dependency updates, regenerate with `dart run sqflite_common_ffi_web:setup --force`. This application uses the default JavaScript Flutter web build, with SQLite itself running in WebAssembly. For release: `flutter build web` after setup, and serve `build/web` via HTTP (not file://).
+1. Before updating, export a database backup from the current v1.4 app. Do not clear browser site data or uninstall the application if it contains real data.
+2. Merge the extracted package at the repository root, including the hidden `.github` folder, `lib`, `test`, `tools`, `pubspec.yaml`, `web`, and docs. Preserve any platform runners or independent fixes from your working repo. The supplied `.github/workflows/build.yml` is identical to v1.4.
+3. Commit to a test branch and open a pull request, or manually dispatch the existing workflow. The validation job runs dependency resolution, Flutter analysis and tests before builds. Successful build jobs provide Windows portable, Android APK and web artifacts. Download the complete Windows release directory including DLLs and data, not just the EXE.
+4. Check the release checklist and test on the isolated demo or a disposable copy of your real database. Do not install over your only live copy until the checks pass. After a successful migration, v1.4 cannot open the upgraded database without restoring its pre-upgrade backup.
+5. Once CI resolves dependencies, commit the generated `pubspec.lock` to the repo for reproducible application builds. A lockfile was not generated in the authoring environment.
 
-**Browser storage:** IndexedDB is bound to browser profile, host, scheme and port. Always use localhost:8080; a different port appears as a separate empty inventory. Incognito and Flutter's temporary debug Chrome profiles may not retain data across sessions. To use your ordinary persistent Chrome profile, run `flutter run -d web-server --web-hostname localhost --web-port 8080`, then open http://localhost:8080 manually in your normal browser. Do not clear site data. Native and browser databases are independent. Export backups regularly. Browser SQLite is experimental and should be tested before business use.
+## Local development (optional)
 
-## Native setup
-Native runners are generated locally. Preserve `lib/`, `test/`, `pubspec.yaml`, and `web/` if Flutter regenerates files. To generate missing runners:
+Dart >=3.12 and a compatible Flutter stable SDK are required. Generate missing native runners with `flutter create --no-pub --platforms=windows,android,ios,macos,linux --project-name fabric_ledger .` on the intended platform, then run `flutter pub get`, `flutter analyze --no-fatal-infos --no-fatal-warnings`, and `flutter test`. Delete the default generated counter widget test if Flutter creates it. For browser development run `dart run sqflite_common_ffi_web:setup` and `flutter run -d web-server --web-hostname localhost --web-port 8080`. The existing `run-web.ps1` and `run-web.sh` scripts automate the browser setup. Use the same browser profile and origin to keep IndexedDB data. Browser data can be lost by clearing site data; export backups regularly.
 
-```sh
-flutter create --platforms=windows,macos,linux,android,ios --project-name fabric_ledger .
-flutter pub get
-flutter analyze
-flutter test
-flutter run -d windows
-```
+## What changed
 
-Remove generated template `test/widget_test.dart` if present; it does not apply to this app. Use `flutter devices` to select another target. Native platform build prerequisites apply. macOS file exports may require user-selected read/write entitlement. Build via `flutter build windows`, `flutter build apk`, etc. on appropriate hosts.
+- Global quick action sheet, global search, keyboard shortcuts (Ctrl/Command+K, Ctrl+Shift+N for sale, Ctrl+Shift+P for purchase, Alt+1 for overview, Alt+2 for inventory), searchable fabric selection, recent/favorite fabric ordering, persisted inventory filters and dashboard/report periods.
+- Multi-line purchase and sales invoices, raw drafts with no stock effect, post-and-add-another, discount allocation, payment method, named-customer partial payments, outstanding balance and explicit refunds. On mobile the invoice editor is full screen; on larger devices it is a dialog.
+- Product metadata (color/pattern/material/width), local PNG/JPEG images, stock batches and roll identifiers, selected-roll costing, timeline, category bulk operations and safe zero-stock archiving. Variants are individual catalog records with unique names, not nested product families.
+- Transaction returns and reversals with linked allocations. Explicit return batches preserve original allocated cost. Purchase returns are restricted to the original unsold batch. A full purchase reversal is rejected if any original stock has been sold or adjusted. Returns create accounting movements; refunds are recorded separately in the invoice/contact ledger.
+- Advanced dashboard periods, comparisons, animated counters, revenue/profit and net stock-flow charts, bar drill-down, inventory category donut, top/bottom gross profit, actionable stock and margin warnings. Current stock value is not a historical point-in-time value.
+- Contact details, purchase/sale histories, supplier prices, payment/refund history, expense records, daily report, operating result, per-batch stock valuation, PDF and XLSX business reports. PDF receipts/invoices are downloadable for printing through a PDF viewer. XLSX includes numeric cells and multiple sheets.
+- First-use onboarding card, persistent light/dark theme, reduced-motion-aware transitions, loading placeholders, demo workspace with separate database file, business name/address/phone/logo, invoice prefix and default quantity units, PKR display label.
+- JSON backup export and transactionally validated restore, native daily backup with retention (1–30 files), CSV/XLSX opening-stock import, and activity log.
 
-## Smoke test (browser and native)
-1. Open Inventory and add Silk. Record a purchase of 50 m at PKR 5/m.
-2. Record a sale of 10 m at PKR 20/m. Check remaining stock 40 m, revenue 200, cost 50, profit 150, inventory value 200.
-3. Attempt to sell 41 m. Expect a validation error and no stock change.
-4. Reload on the same browser origin/profile; confirm the records remain. Close/reopen using the ordinary browser profile to test persistence across sessions.
-5. Export sales CSV and SQLite backup. Check the downloaded database with a SQLite viewer and verify all records. Try startup without the generated worker files in a separate test copy; confirm the startup screen reports a problem or provides diagnostic guidance.
+## Storage and accounting rules
 
-## Changes and limitations
-- `lib/platform/`: conditional native/browser database, export and backup implementations.
-- `lib/main.dart`: renders a loading screen before initialization, displays startup errors and supports retry.
-- `lib/store.dart`: BigInt intermediate arithmetic for exact money calculations in JavaScript; schema remains version 1.
-- Browser CSV and SQLite backup downloads use browser Blob URLs. Native backup uses VACUUM INTO (SQLite 3.27+). No in-app restore yet; for native restore close app and replace database with a verified backup after preserving current data. Browser restore requires a separate import utility, not included.
-- Single device, no sync/auth, no credit or expense ledger, tax, multi-line invoices, returns, barcode or printing. Gross profit excludes operating expenses and separately reported write-offs. Theme toggle is session-only. Dates recorded at entry time.
-- Flutter/Dart SDK unavailable in authoring environment. Dependency resolution, Flutter analysis, unit tests, browser runtime and native build remain unverified. Do not treat this as a tested release.
+Database version 2 uses an additive SQLite migration. Existing products, contacts, batches, sales, allocations and settings remain in the same real database. New invoices, payments, return links, expenses and audit tables are added. Money is stored as integer paisa; lengths as integer millimeters. Default sale costing remains FIFO. Selecting a named roll explicitly uses specific identification (actual cost of that batch). Use one purchase line per physical roll; legacy aggregate batches cannot be automatically split into physical rolls. Discounts on purchase batches reduce their cost basis. Sales discounts reduce revenue. Original cost allocations are preserved, including after returns. Only full payments were tracked implicitly in the previous interface; legacy transactions do not have verifiable payment records and remain unlinked to invoices. No invented payment history is generated.
 
-## v1.2: GitHub Actions cloud builds
-Create a private GitHub repository and commit all project files, including `.github/workflows/build.yml`. In Actions, select Fabric Ledger builds and Run workflow (or push to main/master). Validation must pass before Windows, Android and web builds run in parallel. Download artifacts from the successful run summary. Windows: extract the entire artifact and run the EXE alongside its DLLs and data directory. Install the Visual C++ redistributable if required. Android: extract the APK; this is a test distribution, not a production signing setup. Web: serve the extracted static files via HTTP/HTTPS, not file://. Artifacts expire after 14 days. This workflow uses the current stable Flutter channel, which must satisfy the Dart SDK constraint in pubspec.yaml; it has not yet been executed. No automatic public hosting or release publishing is configured. Private repository build minutes may be metered.
+The new customer ledger allows partial payments only for named customers. Purchases are paid in full. This is included to satisfy the approved outstanding balances and credit-history feature; no separate financing or credit-limit management module is included. A return reduces the invoice net amount; any excess previously settled amount becomes a refund due until the user records it. No actual money moves through the app.
 
-## v1.3 — adaptive Material 3 release
+A sale return treats returned fabric as resalable and creates a distinct returned batch; damaged returned material can then be written off. For a return crossing more than one original allocation, returned quantity is matched in original allocation order. No tax/VAT accounting, invoice tax compliance or full accounting ERP is supplied. Operating result is recorded gross profit minus recorded expenses and stock write-offs; not a formal statutory net-income statement.
 
-- Shared Material 3 theme, native navigation drawer/rail, responsive metric cards.
-- Paginated desktop tables and stacked labelled mobile records.
-- Direct purchase/sale actions from catalog, live remaining stock and FIFO estimates.
-- Existing SQLite schema, storage paths and GitHub Actions workflow retained.
-- Added adaptive table widget tests. Flutter execution is required to verify this release.
+## Backup and import
 
-## v1.4 — workflow and dashboard release
+Use Settings > Export portable backup for version-2 JSON snapshots. Restore replaces the current workspace only after confirmation, validates table references, allocation quantities and costs, and runs inside a transaction. Demo snapshots cannot restore into real workspaces, or vice versa. Native daily backup files are created in the `backups` directory alongside the app database while the app is open. They are local, not remote or device-loss protection. Browser automatic backups are not included: export JSON manually. A v1 SQLite backup is not a v2 portable JSON file; on native devices use the old file only via a manual database-file recovery with the app closed. Browser database file import is not supplied. Keep external copies.
 
-- Overview: animated period revenue and gross profit, current inventory totals, daily paired bars including negative gross profit, ranked fabrics, actionable low-stock list, recent sales, and empty-workspace onboarding. Period controls affect sales performance, not current stock totals.
-- Inventory: active / low stock / archived / all filters; tap fabric name to view remaining FIFO batches and lifetime sales and open restock/sale/edit actions.
-- Transactions: previous purchase/sale rate prefilled in PKR per meter when available; verify it before saving. Starting a transaction on an empty catalog opens product creation and resumes the transaction after successful creation.
-- Material 3 theme and existing storage, schema and CI workflow retained. No new dependencies.
-- Added dashboard period and responsive widget tests. Flutter/Dart SDK unavailable in the authoring environment; compilation, tests and device rendering remain unverified until CI runs.
+Opening stock import accepts CSV or XLSX (first sheet) with unique column names: `name`, `quantity_m`, `rate_pkr_m`; optional `sku`, `category`, `roll_code`. New fabric records only; existing names are rejected atomically to avoid accidental duplicate stock. File size <=5 MB, <=5000 rows. Quantity 0 creates a catalog entry without stock. Use plain text/numeric cells, not formulas. Example: `examples/opening-stock.csv`.
+
+## Demo and portfolio use
+
+Settings > Open demo workspace creates an isolated fictional dataset. Demo is labeled in the navigation/header and uses `fabric-demo.sqlite`. Real records remain in `fabric.sqlite`; changes made in the demo stay there. Do not restore a real business backup into demo.
+
+## Verification performed
+
+- Actual SQLite DDL extracted from `lib/store.dart`: fresh schema, populated legacy migration, representative rollback, foreign-key/return references and restore deletion order passed using Python SQLite (`python tools/verify_schema.py`).
+- Dart lexical delimiter/string/interpolation checks passed; these do not establish compiler correctness.
+- GitHub workflow verified byte-identical to v1.4.
+- Flutter regression tests authored for multi-line rollback, incomplete drafts, discounts, explicit rolls, partial returns, reversal/refunds, stock preservation, backup restore rollback, bulk operations, imports and precision. Existing dashboard tests adapted for added ranking values.
+
+**Not executed here:** `flutter pub get`, Dart/Flutter analysis and compilation, Flutter tests, visual rendering, actual migration in Flutter's SQLite plugin, device file picker/export tests, PDF/XLSX generation, or GitHub Actions. The environment has no Flutter/Dart SDK and no accessible live Fabric Ledger repository. New dependencies are `pdf` and `excel`; dependency resolution is pending CI. Do not treat these checks as a production-readiness certificate. PDFs use built-in Latin fonts and replace unsupported non-ASCII characters; Excel/JSON preserve source Unicode. Direct in-app print dialog is not supplied; print exported PDFs from the device viewer. A small single-user local business is the design target, not concurrent multi-device use.
+
+See `RELEASE_CHECKLIST.md` for feature-by-feature status and the one consolidated release gate.

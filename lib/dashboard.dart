@@ -1,525 +1,59 @@
 import 'dart:math' as math;
-
 import 'package:flutter/material.dart';
+import 'format.dart';
 
-typedef Record = Map<String, Object?>;
-int amount(Record r, String key) => (r[key] as num?)?.toInt() ?? 0;
-String rupees(num n) => 'Rs. ${(n / 100).toStringAsFixed(2)}';
-DateTime day(DateTime d) => DateTime(d.year, d.month, d.day);
-List<Record> periodRows(List<Record> rows, DateTime start, DateTime end) =>
-    rows.where((r) {
-      final d = DateTime.tryParse('${r['date']}')?.toLocal();
-      return d != null && !d.isBefore(start) && d.isBefore(end);
-    }).toList();
-int total(List<Record> rows, String key) =>
-    rows.fold(0, (a, r) => a + amount(r, key));
-
+typedef Record = Map<String,Object?>;
+int amount(Record r,String key)=>(r[key] as num?)?.toInt()??0;
+String rupees(num n)=>formatPaisa(n);
+DateTime day(DateTime d)=>DateTime(d.year,d.month,d.day);
+List<Record> periodRows(List<Record> rows,DateTime start,DateTime end)=>rows.where((r){final d=DateTime.tryParse('${r['date']}')?.toLocal();return d!=null&&!d.isBefore(start)&&d.isBefore(end);}).toList();
+int total(List<Record> rows,String key)=>rows.fold(0,(a,r)=>a+amount(r,key));
 class Dashboard extends StatefulWidget {
-  final List<Record> products, sales, purchases;
-  final VoidCallback onSale, onPurchase, onAdd, onInventory, onSales;
-  final ValueChanged<int> onRestock;
-  const Dashboard({
-    super.key,
-    required this.products,
-    required this.sales,
-    required this.purchases,
-    required this.onSale,
-    required this.onPurchase,
-    required this.onAdd,
-    required this.onInventory,
-    required this.onSales,
-    required this.onRestock,
-  });
-  @override
-  State<Dashboard> createState() => _DashboardState();
+ final List<Record> products,sales,purchases;
+ final VoidCallback onSale,onPurchase,onAdd,onInventory,onSales;
+ final ValueChanged<int> onRestock;final ValueChanged<String>? onCategory;final int initialDays;final DateTimeRange? initialCustom;final ValueChanged<(int,DateTimeRange?)>? onPeriodChanged;
+ const Dashboard({super.key,required this.products,required this.sales,required this.purchases,required this.onSale,required this.onPurchase,required this.onAdd,required this.onInventory,required this.onSales,required this.onRestock,this.onCategory,this.initialDays=7,this.initialCustom,this.onPeriodChanged});
+ @override State<Dashboard> createState()=>_DashboardState();
 }
+class _DashboardState extends State<Dashboard>{
+ late int days;DateTimeRange? custom;
+ @override void initState(){super.initState();days=widget.initialDays;custom=widget.initialCustom;}
+ DateTime shift(DateTime d,int n)=>DateTime(d.year,d.month,d.day+n);
+ String change(int current,int previous){if(previous==0)return current==0?'No activity in either period':'No activity in prior period';final difference=current-previous;return '${difference>=0?'+':''}${(difference*100/previous.abs()).toStringAsFixed(1)}% vs prior period';}
+ Future<void> drill(DateTime start,DateTime end,List<Record> rows)async{await showDialog<void>(context:context,builder:(ctx)=>AlertDialog(title:Text('${start.toString().substring(0,10)} – ${shift(end,-1).toString().substring(0,10)}'),content:SizedBox(width:480,child:SingleChildScrollView(child:Column(mainAxisSize:MainAxisSize.min,crossAxisAlignment:CrossAxisAlignment.stretch,children:[Text('Revenue: ${rupees(total(rows,'total'))}'),Text('Gross profit: ${rupees(total(rows,'total')-total(rows,'cost'))}'),const Divider(),if(rows.isEmpty)const Text('No sales in this interval.'),for(final r in rows)ListTile(contentPadding:EdgeInsets.zero,title:Text('${r['name']}'),subtitle:Text('${r['date']}'.split('T').first),trailing:Text(rupees(amount(r,'total'))))]))),actions:[TextButton(onPressed:()=>Navigator.pop(ctx),child:const Text('Close'))]));}
 
-class _DashboardState extends State<Dashboard> {
-  int days = 7;
-  Widget card(String title, Widget body, {Widget? action}) => Card(
-    child: Padding(
-      padding: const EdgeInsets.all(20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          Row(
-            children: [
-              Expanded(
-                child: Text(
-                  title,
-                  style: Theme.of(context).textTheme.titleMedium
-                      ?.copyWith(fontWeight: FontWeight.w700),
-                ),
-              ),
-              if (action != null) action,
-            ],
-          ),
-          const SizedBox(height: 16),
-          body,
-        ],
-      ),
-    ),
-  );
-  Widget metric(
-    String title,
-    int value,
-    IconData icon,
-    String subtitle, {
-    bool length = false,
-  }) {
-    final theme = Theme.of(context);
-    return Card(
-      child: Padding(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(child: Text(title, style: theme.textTheme.labelLarge)),
-                Icon(icon, color: theme.colorScheme.primary, size: 20),
-              ],
-            ),
-            const SizedBox(height: 14),
-            TweenAnimationBuilder<double>(
-              tween: Tween(begin: 0.0, end: value.toDouble()),
-              duration: MediaQuery.of(context).disableAnimations
-                  ? Duration.zero
-                  : const Duration(milliseconds: 650),
-              curve: Curves.easeOutCubic,
-              builder: (context, v, _) => FittedBox(
-                fit: BoxFit.scaleDown,
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  length ? '${(v / 1000).toStringAsFixed(2)} m' : rupees(v),
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Text(subtitle, style: theme.textTheme.bodySmall),
-          ],
-        ),
-      ),
-    );
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    final now = day(DateTime.now()),
-        end = DateTime(now.year, now.month, now.day + 1),
-        start = DateTime(now.year, now.month, now.day - days + 1);
-    final rows = periodRows(widget.sales, start, end);
-    final revenue = total(rows, 'total'),
-        profit = revenue - total(rows, 'cost');
-    final active = widget.products
-        .where((p) => amount(p, 'archived') == 0)
-        .toList();
-    final low =
-        active
-            .where((p) => amount(p, 'stock') <= amount(p, 'threshold'))
-            .toList()
-          ..sort((a, b) => amount(a, 'stock').compareTo(amount(b, 'stock')));
-    final scheme = Theme.of(context).colorScheme;
-    final buckets = List.generate(days, (i) {
-      final d = DateTime(start.year, start.month, start.day + i);
-      final r = periodRows(rows, d, DateTime(d.year, d.month, d.day + 1));
-      return (total(r, 'total'), total(r, 'total') - total(r, 'cost'));
-    });
-    final ranked =
-        active
-            .map(
-              (p) => (
-                p,
-                total(
-                  rows.where((r) => r['product'] == p['id']).toList(),
-                  'total',
-                ),
-              ),
-            )
-            .where((r) => r.$2 > 0)
-            .toList()
-          ..sort((a, b) => b.$2.compareTo(a.$2));
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Card(
-          color: scheme.primaryContainer,
-          child: Padding(
-            padding: const EdgeInsets.all(22),
-            child: Wrap(
-              spacing: 20,
-              runSpacing: 14,
-              crossAxisAlignment: WrapCrossAlignment.center,
-              alignment: WrapAlignment.spaceBetween,
-              children: [
-                Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      active.isEmpty
-                          ? 'Start your inventory'
-                          : 'Your business at a glance',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: scheme.onPrimaryContainer,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      active.isEmpty
-                          ? 'Add a fabric, then record its opening purchase.'
-                          : '${low.length} fabrics need stock attention · ${rows.length} sales in this period',
-                      style: TextStyle(color: scheme.onPrimaryContainer),
-                    ),
-                  ],
-                ),
-                if (active.isEmpty)
-                  FilledButton.icon(
-                    onPressed: widget.onAdd,
-                    icon: const Icon(Icons.add),
-                    label: const Text('Add first fabric'),
-                  )
-                else
-                  OutlinedButton.icon(
-                    onPressed: widget.onInventory,
-                    icon: const Icon(Icons.inventory_2_outlined),
-                    label: const Text('View inventory'),
-                  ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 18),
-        Wrap(
-          alignment: WrapAlignment.spaceBetween,
-          crossAxisAlignment: WrapCrossAlignment.center,
-          runSpacing: 10,
-          children: [
-            Text('Performance', style: Theme.of(context).textTheme.titleLarge),
-            SegmentedButton<int>(
-              segments: const [
-                ButtonSegment(value: 7, label: Text('7 days')),
-                ButtonSegment(value: 30, label: Text('30 days')),
-              ],
-              selected: {days},
-              onSelectionChanged: (s) => setState(() => days = s.first),
-            ),
-          ],
-        ),
-        const SizedBox(height: 12),
-        LayoutBuilder(
-          builder: (context, c) {
-            final n = c.maxWidth >= 850
-                ? 4
-                : c.maxWidth >= 400
-                ? 2
-                : 1;
-            final w = (c.maxWidth - (n - 1) * 12) / n;
-            return Wrap(
-              spacing: 12,
-              runSpacing: 12,
-              children: [
-                for (final child in [
-                  metric(
-                    'Revenue',
-                    revenue,
-                    Icons.payments_outlined,
-                    'Selected period',
-                  ),
-                  metric(
-                    'Gross profit',
-                    profit,
-                    Icons.trending_up,
-                    revenue == 0
-                        ? 'No sales yet'
-                        : '${(profit / revenue * 100).toStringAsFixed(1)}% gross margin',
-                  ),
-                  metric(
-                    'Inventory value',
-                    total(widget.products, 'value'),
-                    Icons.account_balance_wallet_outlined,
-                    'Current carrying cost',
-                  ),
-                  metric(
-                    'Available stock',
-                    total(widget.products, 'stock'),
-                    Icons.inventory_2_outlined,
-                    'Current stock',
-                    length: true,
-                  ),
-                ])
-                  SizedBox(width: w, child: child),
-              ],
-            );
-          },
-        ),
-        const SizedBox(height: 16),
-        card(
-          'Revenue & gross profit',
-          Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Wrap(
-                spacing: 16,
-                children: [
-                  legend(scheme.primary, 'Revenue'),
-                  legend(scheme.tertiary, 'Gross profit'),
-                ],
-              ),
-              const SizedBox(height: 12),
-              if (rows.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 24),
-                  child: Text(
-                    'No sales in this period. Record a sale to see trends.',
-                  ),
-                )
-              else
-                SalesBars(buckets: buckets, start: start),
-              const SizedBox(height: 8),
-              Text(
-                'Daily totals · PKR · gross profit may be negative',
-                style: Theme.of(context).textTheme.bodySmall,
-              ),
-            ],
-          ),
-          action: TextButton(
-            onPressed: widget.onSales,
-            child: const Text('Sales'),
-          ),
-        ),
-        const SizedBox(height: 16),
-        LayoutBuilder(
-          builder: (context, c) {
-            final children = [
-              card(
-                'Stock attention',
-                low.isEmpty
-                    ? const Text('No low-stock fabrics.')
-                    : Column(
-                        children: [
-                          for (final p in low.take(5))
-                            ListTile(
-                              contentPadding: EdgeInsets.zero,
-                              title: Text('${p['name']}'),
-                              subtitle: Text(
-                                '${amount(p, 'stock') / 1000} m available · target ${amount(p, 'threshold') / 1000} m',
-                              ),
-                              trailing: IconButton(
-                                tooltip: 'Restock ${p['name']}',
-                                onPressed: () =>
-                                    widget.onRestock(amount(p, 'id')),
-                                icon: const Icon(Icons.add_shopping_cart),
-                              ),
-                            ),
-                        ],
-                      ),
-                action: TextButton(
-                  onPressed: widget.onInventory,
-                  child: const Text('View all'),
-                ),
-              ),
-              card(
-                'Top fabrics by revenue',
-                ranked.isEmpty
-                    ? const Text('No recorded revenue in this period.')
-                    : Column(
-                        children: [
-                          for (final r in ranked.take(5))
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 12),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  Text('${r.$1['name']} · ${rupees(r.$2)}'),
-                                  const SizedBox(height: 6),
-                                  TweenAnimationBuilder<double>(
-                                    tween: Tween(
-                                      begin: 0.0,
-                                      end: r.$2 / ranked.first.$2,
-                                    ),
-                                    duration:
-                                        MediaQuery.of(context).disableAnimations
-                                        ? Duration.zero
-                                        : const Duration(milliseconds: 550),
-                                    builder: (_, v, __) =>
-                                        LinearProgressIndicator(value: v),
-                                  ),
-                                ],
-                              ),
-                            ),
-                        ],
-                      ),
-              ),
-            ];
-            return c.maxWidth >= 750
-                ? Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(child: children[0]),
-                      const SizedBox(width: 12),
-                      Expanded(child: children[1]),
-                    ],
-                  )
-                : Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      children[0],
-                      const SizedBox(height: 12),
-                      children[1],
-                    ],
-                  );
-          },
-        ),
-        const SizedBox(height: 16),
-        card(
-          'Recent sales',
-          widget.sales.isEmpty
-              ? const Text('Your sales will appear here.')
-              : Column(
-                  children: [
-                    for (final r in widget.sales.take(5))
-                      ListTile(
-                        contentPadding: EdgeInsets.zero,
-                        leading: CircleAvatar(
-                          backgroundColor: scheme.secondaryContainer,
-                          child: Icon(
-                            Icons.receipt_long,
-                            color: scheme.onSecondaryContainer,
-                          ),
-                        ),
-                        title: Text('${r['name']}'),
-                        subtitle: Text(
-                          '${amount(r, 'quantity') / 1000} m · ${r['contact_name'] ?? 'Walk-in'}',
-                        ),
-                        trailing: Text(rupees(amount(r, 'total'))),
-                      ),
-                  ],
-                ),
-          action: TextButton(
-            onPressed: widget.onSales,
-            child: const Text('View all'),
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget legend(Color c, String s) => Row(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      Icon(Icons.square_rounded, color: c, size: 12),
-      const SizedBox(width: 6),
-      Text(s),
-    ],
-  );
+ Widget card(String title,Widget body,{Widget? action})=>Card(child:Padding(padding:const EdgeInsets.all(20),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Row(children:[Expanded(child:Text(title,style:Theme.of(context).textTheme.titleMedium?.copyWith(fontWeight:FontWeight.w700))),if(action!=null)action]),const SizedBox(height:16),body])));
+ Widget metric(String title,int value,IconData icon,String subtitle,{bool length=false}){final theme=Theme.of(context);return Card(child:Padding(padding:const EdgeInsets.all(16),child:Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Row(children:[Expanded(child:Text(title,style:theme.textTheme.labelLarge)),Icon(icon,color:theme.colorScheme.primary,size:20)]),const SizedBox(height:14),TweenAnimationBuilder<double>(tween:Tween(begin:0.0,end:value.toDouble()),duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(milliseconds:650),curve:Curves.easeOutCubic,builder:(context,v,_)=>FittedBox(fit:BoxFit.scaleDown,alignment:Alignment.centerLeft,child:Text(length?'${(v/1000).toStringAsFixed(2)} m':rupees(v),style:theme.textTheme.headlineSmall?.copyWith(fontWeight:FontWeight.w700)))),const SizedBox(height:6),Text(subtitle,style:theme.textTheme.bodySmall)])));}
+ @override Widget build(BuildContext context){final now=day(DateTime.now()),end=days==0&&custom!=null?shift(custom!.end,1):days==-1?now:shift(now,1),start=days==0&&custom!=null?day(custom!.start):days==-1?shift(now,-1):shift(now,1-days);final span=math.max(1,DateTime.utc(end.year,end.month,end.day).difference(DateTime.utc(start.year,start.month,start.day)).inDays);final rows=periodRows(widget.sales,start,end),previous=periodRows(widget.sales,shift(start,-span),start),buys=periodRows(widget.purchases,start,end);final revenue=total(rows,'total'),profit=revenue-total(rows,'cost'),previousRevenue=total(previous,'total'),previousProfit=previousRevenue-total(previous,'cost');final active=widget.products.where((p)=>amount(p,'archived')==0).toList();final low=active.where((p)=>amount(p,'stock')<=amount(p,'threshold')).toList()..sort((a,b)=>amount(a,'stock').compareTo(amount(b,'stock')));final scheme=Theme.of(context).colorScheme;
+ final step=math.max(1,(span/30).ceil()),bucketCount=(span/step).ceil();
+ final buckets=List.generate(bucketCount,(i){final d=shift(start,i*step);final e=shift(start,math.min(span,(i+1)*step));final r=periodRows(rows,d,e);return (total(r,'total'),total(r,'total')-total(r,'cost'));});
+ final volume=List.generate(bucketCount,(i){final d=shift(start,i*step),e=shift(start,math.min(span,(i+1)*step));return (total(periodRows(buys,d,e),'quantity'),total(periodRows(rows,d,e),'quantity'));});
+ final category=<String,int>{};for(final p in active){final k='${p['category']??''}'.trim();category[k.isEmpty?'Uncategorized':k]=(category[k.isEmpty?'Uncategorized':k]??0)+amount(p,'value');}
+ final categoryValues=category.entries.where((e)=>e.value>0).toList()..sort((a,b)=>b.value.compareTo(a.value));
+ final profitable=widget.products.map((p){final r=rows.where((x)=>x['product']==p['id']).toList();return (p,total(r,'total')-total(r,'cost'),r.isNotEmpty);}).where((r)=>r.$3).toList()..sort((a,b)=>b.$2.compareTo(a.$2));
+ final losses=rows.where((r)=>r['kind']!='sale_return'&&amount(r,'total')-amount(r,'cost')<0).toList();
+ final ranked=active.map((p)=>(p,total(rows.where((r)=>r['product']==p['id']).toList(),'total'))).where((r)=>r.$2>0).toList()..sort((a,b)=>b.$2.compareTo(a.$2));
+ return Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[
+ Card(color:scheme.primaryContainer,child:Padding(padding:const EdgeInsets.all(22),child:Wrap(spacing:20,runSpacing:14,crossAxisAlignment:WrapCrossAlignment.center,alignment:WrapAlignment.spaceBetween,children:[Column(crossAxisAlignment:CrossAxisAlignment.start,mainAxisSize:MainAxisSize.min,children:[Text(active.isEmpty?'Start your inventory':'Your business at a glance',style:Theme.of(context).textTheme.titleLarge?.copyWith(color:scheme.onPrimaryContainer,fontWeight:FontWeight.w700)),const SizedBox(height:6),Text(active.isEmpty?'Add a fabric, then record its opening purchase.':'${low.length} fabrics need stock attention · ${losses.length} negative-margin lines in this period',style:TextStyle(color:scheme.onPrimaryContainer))]),if(active.isEmpty)FilledButton.icon(onPressed:widget.onAdd,icon:const Icon(Icons.add),label:const Text('Add first fabric'))else OutlinedButton.icon(onPressed:widget.onInventory,icon:const Icon(Icons.inventory_2_outlined),label:const Text('View inventory'))]))),
+ const SizedBox(height:18),Wrap(alignment:WrapAlignment.spaceBetween,crossAxisAlignment:WrapCrossAlignment.center,runSpacing:10,children:[Text('Performance',style:Theme.of(context).textTheme.titleLarge),Wrap(spacing:6,runSpacing:6,children:[for(final p in [(1,'Today'),(-1,'Yesterday'),(7,'7 days'),(30,'30 days'),(0,'Custom')])ChoiceChip(label:Text(p.$2),selected:days==p.$1,onSelected:(_)async{if(p.$1==0){final selected=await showDateRangePicker(context:context,firstDate:DateTime(2000),lastDate:now,initialDateRange:custom);if(selected!=null&&mounted){setState((){custom=selected;days=0;});widget.onPeriodChanged?.call((days,custom));}}else{setState(()=>days=p.$1);widget.onPeriodChanged?.call((days,custom));}})])]),const SizedBox(height:12),
+ LayoutBuilder(builder:(context,c){final n=c.maxWidth>=850?4:c.maxWidth>=400?2:1;final w=(c.maxWidth-(n-1)*12)/n;return Wrap(spacing:12,runSpacing:12,children:[for(final child in [metric('Revenue',revenue,Icons.payments_outlined,change(revenue,previousRevenue)),metric('Gross profit',profit,Icons.trending_up,change(profit,previousProfit)),metric('Inventory value',total(widget.products,'value'),Icons.account_balance_wallet_outlined,'Current carrying cost'),metric('Available stock',total(widget.products,'stock'),Icons.inventory_2_outlined,'Current stock',length:true)])SizedBox(width:w,child:child)]);}),const SizedBox(height:16),
+ card('Revenue & gross profit',Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Wrap(spacing:16,children:[legend(scheme.primary,'Revenue'),legend(scheme.tertiary,'Gross profit')]),const SizedBox(height:12),if(rows.isEmpty)const Padding(padding:EdgeInsets.symmetric(vertical:24),child:Text('No sales in this period. Record a sale to see trends.'))else SalesBars(buckets:buckets,start:start,bucketDays:step,onSelect:(i){final d=shift(start,i*step),e=shift(start,math.min(span,(i+1)*step));drill(d,e,periodRows(rows,d,e));}),const SizedBox(height:8),Text('${step==1?'Daily':'$step-day'} totals · PKR · tap a bar to inspect records',style:Theme.of(context).textTheme.bodySmall)]),action:TextButton(onPressed:widget.onSales,child:const Text('Sales'))),const SizedBox(height:16),
+ LayoutBuilder(builder:(context,c){final children=[card('Stock attention',low.isEmpty?const Text('No low-stock fabrics.'):Column(children:[for(final p in low.take(5))ListTile(contentPadding:EdgeInsets.zero,title:Text('${p['name']}'),subtitle:Text('${amount(p,'stock')==0?'Out of stock':'Low stock'} · ${amount(p,'stock')/1000} m / target ${amount(p,'threshold')/1000} m'),trailing:IconButton(tooltip:'Restock ${p['name']}',onPressed:()=>widget.onRestock(amount(p,'id')),icon:const Icon(Icons.add_shopping_cart)))]),action:TextButton(onPressed:widget.onInventory,child:const Text('View all'))),card('Top fabrics by revenue',ranked.isEmpty?const Text('No recorded revenue in this period.'):Column(children:[for(final r in ranked.take(5))Padding(padding:const EdgeInsets.only(bottom:12),child:Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[Text('${r.$1['name']} · ${rupees(r.$2)}'),const SizedBox(height:6),TweenAnimationBuilder<double>(tween:Tween(begin:0.0,end:r.$2/ranked.first.$2),duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(milliseconds:550),builder:(_,v,__)=>LinearProgressIndicator(value:v))]))]))];return c.maxWidth>=750?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:children[0]),const SizedBox(width:12),Expanded(child:children[1])]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[children[0],const SizedBox(height:12),children[1]]);}),const SizedBox(height:16),
+ card('Stock flow',Column(crossAxisAlignment:CrossAxisAlignment.start,children:[Wrap(spacing:16,children:[legend(scheme.primary,'Net purchased'),legend(scheme.tertiary,'Net sold')]),const SizedBox(height:12),if(buys.isEmpty&&rows.isEmpty)const Text('No stock flow in this period.')else SalesBars(buckets:volume,start:start,bucketDays:step,length:true),const SizedBox(height:8),const Text('Meters · returns reduce net quantities')])),const SizedBox(height:16),
+ LayoutBuilder(builder:(ctx,c){final distribution=card('Inventory by category',categoryValues.isEmpty?const Text('No inventory value to distribute.'):CategoryDonut(entries:categoryValues,onCategory:widget.onCategory));final ranking=card('Profitability',profitable.isEmpty?const Text('No sales in this period.'):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[const Text('Highest gross profit'),for(final p in profitable.take(3))ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text('${p.$1['name']}'),trailing:Text(rupees(p.$2))),const Divider(),const Text('Lowest gross profit'),for(final p in profitable.reversed.take(3))ListTile(dense:true,contentPadding:EdgeInsets.zero,title:Text('${p.$1['name']}'),trailing:Text(rupees(p.$2),style:TextStyle(color:p.$2<0?scheme.error:null)))]));return c.maxWidth>=750?Row(crossAxisAlignment:CrossAxisAlignment.start,children:[Expanded(child:distribution),const SizedBox(width:12),Expanded(child:ranking)]):Column(crossAxisAlignment:CrossAxisAlignment.stretch,children:[distribution,const SizedBox(height:12),ranking]);}),const SizedBox(height:16),
+ if(losses.isNotEmpty)...[card('Margin alerts',Column(children:[for(final r in losses.take(5))ListTile(leading:Icon(Icons.warning_amber,color:scheme.error),title:Text('${r['name']}'),subtitle:const Text('Sold below allocated stock cost'),trailing:Text(rupees(amount(r,'total')-amount(r,'cost')),style:TextStyle(color:scheme.error)),onTap:widget.onSales)])),const SizedBox(height:16)],
+ card('Recent sales',widget.sales.isEmpty?const Text('Your sales will appear here.'):Column(children:[for(final r in widget.sales.take(5))ListTile(contentPadding:EdgeInsets.zero,leading:CircleAvatar(backgroundColor:scheme.secondaryContainer,child:Icon(Icons.receipt_long,color:scheme.onSecondaryContainer)),title:Text('${r['name']}'),subtitle:Text('${amount(r,'quantity')/1000} m · ${r['contact_name']??'Walk-in'}'),trailing:Text(rupees(amount(r,'total'))))]),action:TextButton(onPressed:widget.onSales,child:const Text('View all')))
+ ]);}
+ Widget legend(Color c,String s)=>Row(mainAxisSize:MainAxisSize.min,children:[Icon(Icons.square_rounded,color:c,size:12),const SizedBox(width:6),Text(s)]);
 }
-
 class SalesBars extends StatelessWidget {
-  final List<(int, int)> buckets;
-  final DateTime start;
-  const SalesBars({super.key, required this.buckets, required this.start});
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    final maxValue = buckets.fold<int>(
-      1,
-      (m, b) => math.max(m, math.max(b.$1, b.$2)),
-    );
-    final minValue = buckets.fold<int>(0, (m, b) => math.min(m, b.$2));
-    return Semantics(
-      label: 'Daily revenue and gross profit chart',
-      child: SizedBox(
-        height: 200,
-        child: LayoutBuilder(
-          builder: (context, c) {
-            final step = c.maxWidth / buckets.length;
-            return TweenAnimationBuilder<double>(
-              key: ValueKey(buckets.toString()),
-              tween: Tween(begin: 0, end: 1),
-              duration: MediaQuery.of(context).disableAnimations
-                  ? Duration.zero
-                  : const Duration(milliseconds: 700),
-              curve: Curves.easeOutCubic,
-              builder: (context, t, _) => Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  for (var i = 0; i < buckets.length; i++)
-                    Expanded(
-                      child: Tooltip(
-                        message:
-                            '${DateTime(start.year, start.month, start.day + i).toString().substring(0, 10)}\nRevenue: ${rupees(buckets[i].$1)}\nGross profit: ${rupees(buckets[i].$2)}',
-                        child: Column(
-                          children: [
-                            Expanded(
-                              child: CustomPaint(
-                                size: Size(step, 170),
-                                painter: _Bars(
-                                  buckets[i],
-                                  minValue,
-                                  maxValue,
-                                  t,
-                                  scheme,
-                                ),
-                              ),
-                            ),
-                            if (step >= 18 &&
-                                (buckets.length <= 7 || i % 5 == 0))
-                              Text(
-                                '${DateTime(start.year, start.month, start.day + i).day}',
-                                style: Theme.of(context).textTheme.labelSmall,
-                              )
-                            else
-                              const SizedBox(height: 16),
-                          ],
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            );
-          },
-        ),
-      ),
-    );
-  }
+ final List<(int,int)> buckets;final DateTime start;final int bucketDays;final bool length;final ValueChanged<int>? onSelect;
+ const SalesBars({super.key,required this.buckets,required this.start,this.bucketDays=1,this.length=false,this.onSelect});
+ @override Widget build(BuildContext context){final scheme=Theme.of(context).colorScheme;final maxValue=buckets.fold<int>(1,(m,b)=>math.max(m,math.max(b.$1,b.$2)));final minValue=buckets.fold<int>(0,(m,b)=>math.min(m,math.min(b.$1,b.$2)));String fmt(int n)=>length?'${(n/1000).toStringAsFixed(2)} m':rupees(n);DateTime when(int i)=>DateTime(start.year,start.month,start.day+i*bucketDays);return Semantics(label:length?'Net stock flow chart':'Revenue and gross profit chart',child:SizedBox(height:200,child:LayoutBuilder(builder:(context,c){final step=c.maxWidth/buckets.length;return TweenAnimationBuilder<double>(key:ValueKey(buckets.toString()),tween:Tween(begin:0,end:1),duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(milliseconds:700),curve:Curves.easeOutCubic,builder:(context,t,_)=>Row(crossAxisAlignment:CrossAxisAlignment.stretch,children:[for(var i=0;i<buckets.length;i++)Expanded(child:Tooltip(message:'${when(i).toString().substring(0,10)}\n${length?'Purchased':'Revenue'}: ${fmt(buckets[i].$1)}\n${length?'Sold':'Gross profit'}: ${fmt(buckets[i].$2)}',child:InkWell(onTap:onSelect==null?null:()=>onSelect!(i),child:Column(children:[Expanded(child:CustomPaint(size:Size(step,170),painter:_Bars(buckets[i],minValue,maxValue,t,scheme))),if(step>=18&&(buckets.length<=7||i%5==0))Text('${when(i).day}',style:Theme.of(context).textTheme.labelSmall)else const SizedBox(height:16)]))))]));})));}
 }
-
-class _Bars extends CustomPainter {
-  final (int, int) values;
-  final int min, max;
-  final double t;
-  final ColorScheme scheme;
-  _Bars(this.values, this.min, this.max, this.t, this.scheme);
-  @override
-  void paint(Canvas canvas, Size size) {
-    final range = max - min;
-    final zero = size.height * max / range;
-    final w = math.min(14.0, size.width * .28);
-    canvas.drawLine(
-      Offset(0, zero),
-      Offset(size.width, zero),
-      Paint()..color = scheme.outlineVariant,
-    );
-    for (var i = 0; i < 2; i++) {
-      final v = i == 0 ? values.$1 : values.$2;
-      final y = zero - v / range * size.height * t;
-      final x =
-          size.width / 2 + (i == 0 ? -w - size.width * .04 : size.width * .04);
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromLTRB(x, math.min(y, zero), x + w, math.max(y, zero)),
-          const Radius.circular(3),
-        ),
-        Paint()..color = i == 0 ? scheme.primary : scheme.tertiary,
-      );
-    }
-  }
-
-  @override
-  bool shouldRepaint(covariant _Bars old) => true;
+class CategoryDonut extends StatelessWidget {
+ final List<MapEntry<String,int>> entries;final ValueChanged<String>? onCategory;const CategoryDonut({super.key,required this.entries,this.onCategory});
+ @override Widget build(BuildContext context){final scheme=Theme.of(context).colorScheme;final palette=[scheme.primary,scheme.tertiary,scheme.secondary,const Color(0xffb89860),const Color(0xff7894a5),const Color(0xff9b7f9e)];final top=entries.take(5).toList();if(entries.length>5)top.add(MapEntry('Other',entries.skip(5).fold<int>(0,(a,b)=>a+b.value)));final total=top.fold<int>(0,(a,b)=>a+b.value);return Column(children:[SizedBox(height:165,width:165,child:Stack(alignment:Alignment.center,children:[TweenAnimationBuilder<double>(tween:Tween(begin:0,end:1),duration:MediaQuery.of(context).disableAnimations?Duration.zero:const Duration(milliseconds:650),builder:(_,v,__)=>CustomPaint(size:const Size(165,165),painter:_Donut(top.map((e)=>e.value).toList(),palette,v))),Column(mainAxisSize:MainAxisSize.min,children:[Text('Stock value',style:Theme.of(context).textTheme.labelSmall),SizedBox(width:115,child:FittedBox(fit:BoxFit.scaleDown,child:Text(rupees(total),style:Theme.of(context).textTheme.titleMedium)))])])),const SizedBox(height:12),for(var i=0;i<top.length;i++)Padding(padding:const EdgeInsets.symmetric(vertical:4),child:InkWell(onTap:onCategory==null||top[i].key=='Other'?null:()=>onCategory!(top[i].key),child:Row(children:[Icon(Icons.circle,size:12,color:palette[i]),const SizedBox(width:8),Expanded(child:Text(top[i].key)),Column(crossAxisAlignment:CrossAxisAlignment.end,children:[Text(rupees(top[i].value)),Text('${(top[i].value*100/total).toStringAsFixed(1)}%',style:Theme.of(context).textTheme.labelSmall)])])))]);}
 }
+class _Donut extends CustomPainter {final List<int> values;final List<Color> colors;final double t;_Donut(this.values,this.colors,this.t);@override void paint(Canvas canvas,Size size){final total=values.fold<int>(0,(a,b)=>a+b);if(total==0)return;var angle=-math.pi/2;final rect=Rect.fromCircle(center:Offset(size.width/2,size.height/2),radius:math.min(size.width,size.height)/2-15);for(var i=0;i<values.length;i++){final sweep=values[i]/total*2*math.pi;canvas.drawArc(rect,angle,sweep*t,false,Paint()..style=PaintingStyle.stroke..strokeWidth=24..color=colors[i]);angle+=sweep;}}@override bool shouldRepaint(covariant _Donut old)=>true;}
+class _Bars extends CustomPainter{final (int,int) values;final int min,max;final double t;final ColorScheme scheme;_Bars(this.values,this.min,this.max,this.t,this.scheme);@override void paint(Canvas canvas,Size size){final range=max-min;final zero=size.height*max/range;final w=math.min(14.0,size.width*.28);canvas.drawLine(Offset(0,zero),Offset(size.width,zero),Paint()..color=scheme.outlineVariant);for(var i=0;i<2;i++){final v=i==0?values.$1:values.$2;final y=zero-v/range*size.height*t;final x=size.width/2+(i==0?-w-size.width*.04:size.width*.04);canvas.drawRRect(RRect.fromRectAndRadius(Rect.fromLTRB(x,math.min(y,zero),x+w,math.max(y,zero)),const Radius.circular(3)),Paint()..color=i==0?scheme.primary:scheme.tertiary);}}@override bool shouldRepaint(covariant _Bars old)=>true;}
