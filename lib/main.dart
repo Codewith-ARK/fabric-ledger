@@ -267,7 +267,7 @@ class _HomeState extends State<Home> {
         await platform.autoBackup(store, retention.clamp(1, 30).toInt());
       }
     } catch (e) {
-      if (mounted) message('Automatic backup failed: $e');
+      message('Automatic backup failed: $e', error: true);
     } finally {
       backupRunning = false;
     }
@@ -356,19 +356,57 @@ class _HomeState extends State<Home> {
     });
   }
 
-  void message(String s) {
-    if (mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(s)));
-    }
+  void message(String text, {bool success = false, bool error = false}) {
+    if (!mounted) return;
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final foreground = error
+        ? scheme.onErrorContainer
+        : scheme.onInverseSurface;
+    final width = MediaQuery.sizeOf(context).width;
+    ScaffoldMessenger.of(context)
+      ..removeCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          behavior: SnackBarBehavior.floating,
+          width: width >= 600 ? 480 : null,
+          backgroundColor: error
+              ? scheme.errorContainer
+              : scheme.inverseSurface,
+          closeIconColor: foreground,
+          duration: Duration(seconds: error ? 8 : 4),
+          content: Row(
+            children: [
+              if (success || error) ...[
+                Icon(
+                  error ? Icons.error_outline : Icons.check_circle_outline,
+                  color: foreground,
+                  size: 20,
+                ),
+                const SizedBox(width: LedgerSpace.sm),
+              ],
+              Expanded(
+                child: Text(text, style: TextStyle(color: foreground)),
+              ),
+            ],
+          ),
+        ),
+        snackBarAnimationStyle: MediaQuery.disableAnimationsOf(context)
+            ? AnimationStyle.noAnimation
+            : const AnimationStyle(
+                duration: Duration(milliseconds: 250),
+                reverseDuration: Duration(milliseconds: 200),
+              ),
+      );
   }
 
   Future<void> run(Future<void> Function() f) async {
     try {
       await f();
       await reload();
-      message('Saved successfully');
+      message('Saved successfully', success: true);
     } catch (e) {
-      message(e.toString());
+      message(e.toString(), error: true);
     }
   }
 
@@ -659,27 +697,10 @@ class _HomeState extends State<Home> {
                   actions: pageActions(showChrome: wide || rail),
                 ),
                 const SizedBox(height: LedgerSpace.lg),
-                AnimatedSwitcher(
-                  duration: MediaQuery.of(context).disableAnimations
-                      ? Duration.zero
-                      : const Duration(milliseconds: 180),
-                  switchInCurve: Curves.easeOutCubic,
-                  switchOutCurve: Curves.easeInCubic,
-                  transitionBuilder: (child, animation) => FadeTransition(
-                    opacity: animation,
-                    child: SlideTransition(
-                      position: Tween<Offset>(
-                        begin: const Offset(0, 0.008),
-                        end: Offset.zero,
-                      ).animate(animation),
-                      child: child,
-                    ),
-                  ),
-                  child: Column(
-                    key: ValueKey(page),
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: content(),
-                  ),
+                Column(
+                  key: ValueKey(page),
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: content(),
                 ),
               ],
             ),
@@ -1094,7 +1115,7 @@ class _HomeState extends State<Home> {
                         tooltip: 'Fabric actions',
                         onSelected: (v) {
                           if (v == 'edit') {
-                            productForm(r);
+                            productForm(record: r);
                           } else if (v == 'purchase') {
                             transaction(true, productId: val(r, 'id'));
                           } else if (v == 'sale') {
@@ -1745,7 +1766,7 @@ class _HomeState extends State<Home> {
                     TextButton(
                       onPressed: () {
                         Navigator.pop(ctx);
-                        productForm(r);
+                        productForm(record: r);
                       },
                       child: const Text('Edit fabric'),
                     ),
@@ -1776,7 +1797,7 @@ class _HomeState extends State<Home> {
     try {
       if (await platform.saveExport(name, bytes)) message('Export requested');
     } catch (e) {
-      message(e.toString());
+      message(e.toString(), error: true);
     }
   }
 
@@ -1787,7 +1808,7 @@ class _HomeState extends State<Home> {
         await platform.backupBytes(store),
       );
     } catch (e) {
-      message(e.toString());
+      message(e.toString(), error: true);
     }
   }
 
@@ -1816,7 +1837,7 @@ class _HomeState extends State<Home> {
 
   Future<void> dialog(
     String title,
-    List<Widget> Function(StateSetter) fields,
+    List<Widget> Function(StateSetter, ValueChanged<String>) fields,
     Future<void> Function() save,
   ) async {
     bool busy = false;
@@ -1834,14 +1855,24 @@ class _HomeState extends State<Home> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  ...fields(set),
+                  ...fields(
+                    (update) {
+                      if (ctx.mounted) set(update);
+                    },
+                    (message) {
+                      if (ctx.mounted) set(() => err = message);
+                    },
+                  ),
                   if (err != null)
                     Padding(
                       padding: const EdgeInsets.only(top: 12),
-                      child: Text(
-                        err!,
-                        style: TextStyle(
-                          color: Theme.of(ctx).colorScheme.error,
+                      child: Semantics(
+                        liveRegion: true,
+                        child: Text(
+                          err!,
+                          style: TextStyle(
+                            color: Theme.of(ctx).colorScheme.error,
+                          ),
                         ),
                       ),
                     ),
@@ -1863,7 +1894,7 @@ class _HomeState extends State<Home> {
                         await save();
                         if (ctx.mounted) Navigator.pop(ctx);
                         await reload();
-                        message('Saved successfully');
+                        message('Saved successfully', success: true);
                       } catch (e) {
                         if (ctx.mounted) {
                           set(() {
@@ -1921,24 +1952,31 @@ class _HomeState extends State<Home> {
       decoration: InputDecoration(labelText: label),
     ),
   );
-  Future<void> productForm([Map<String, Object?>? r]) async {
-    final n = TextEditingController(text: r?['name']?.toString()),
-        sku = TextEditingController(text: r?['sku']?.toString()),
-        cat = TextEditingController(text: r?['category']?.toString()),
+  Future<void> productForm({
+    Map<String, Object?>? record,
+    bool requiredForTransaction = false,
+  }) async {
+    final n = TextEditingController(text: record?['name']?.toString()),
+        sku = TextEditingController(text: record?['sku']?.toString()),
+        cat = TextEditingController(text: record?['category']?.toString()),
         threshold = TextEditingController(
-          text: ((r?['threshold'] as int? ?? 0) / 1000).toString(),
+          text: ((record?['threshold'] as int? ?? 0) / 1000).toString(),
         ),
-        color = TextEditingController(text: r?['color']?.toString()),
-        pattern = TextEditingController(text: r?['pattern']?.toString()),
-        material = TextEditingController(text: r?['material']?.toString()),
+        color = TextEditingController(text: record?['color']?.toString()),
+        pattern = TextEditingController(text: record?['pattern']?.toString()),
+        material = TextEditingController(text: record?['material']?.toString()),
         width = TextEditingController(
-          text: ((r?['width_mm'] as int? ?? 0) / 10).toString(),
+          text: ((record?['width_mm'] as int? ?? 0) / 10).toString(),
         );
-    String image = r?['image'] as String? ?? '';
+    String image = record?['image'] as String? ?? '';
     try {
       await dialog(
-        r == null ? 'Add fabric' : 'Edit fabric',
-        (set) => [
+        requiredForTransaction
+            ? 'Add a fabric first'
+            : record == null
+            ? 'Add fabric'
+            : 'Edit fabric',
+        (set, reportError) => [
           if (image.isNotEmpty)
             Image.memory(
               base64Decode(image),
@@ -1955,7 +1993,7 @@ class _HomeState extends State<Home> {
                     final v = await pickImage();
                     if (v != null) set(() => image = v);
                   } catch (e) {
-                    message('$e');
+                    reportError('$e');
                   }
                 },
                 icon: const Icon(Icons.image),
@@ -2001,7 +2039,7 @@ class _HomeState extends State<Home> {
             'material': material.text.trim(),
             'width_mm': w == 0 ? 0 : lengthOf(width.text, 'cm'),
             'image': image,
-          }, r?['id'] as int?);
+          }, record?['id'] as int?);
         },
       );
     } finally {
@@ -2027,7 +2065,7 @@ class _HomeState extends State<Home> {
     try {
       await dialog(
         'Contact',
-        (set) => [
+        (set, _) => [
           field(n, 'Name'),
           drop('Type', kind, [
             for (final k in ['Customer', 'Supplier', 'Both'])
@@ -2068,7 +2106,7 @@ class _HomeState extends State<Home> {
       if (!mounted) return;
       await dialog(
         'Business profile & preferences',
-        (set) => [
+        (set, reportError) => [
           if (image.isNotEmpty)
             Image.memory(
               base64Decode(image),
@@ -2084,7 +2122,7 @@ class _HomeState extends State<Home> {
                     final v = await pickImage();
                     if (v != null) set(() => image = v);
                   } catch (e) {
-                    message('$e');
+                    reportError('$e');
                   }
                 },
                 child: const Text('Choose logo'),
@@ -2141,8 +2179,7 @@ class _HomeState extends State<Home> {
   }) async {
     var active = products.where((r) => val(r, 'archived') == 0).toList();
     if (active.isEmpty) {
-      message('Add a fabric first');
-      await productForm();
+      await productForm(requiredForTransaction: true);
       if (!mounted) return;
       active = products.where((r) => val(r, 'archived') == 0).toList();
       if (active.isEmpty) return;
@@ -2174,7 +2211,7 @@ class _HomeState extends State<Home> {
         adjust
             ? (incoming ? 'Stock adjustment in' : 'Stock adjustment out')
             : (incoming ? 'New purchase' : 'New sale'),
-        (set) {
+        (set, _) {
           String total = '—';
           try {
             total = cash(
@@ -2384,7 +2421,7 @@ class _HomeState extends State<Home> {
     );
     if (ok == true && mounted) {
       await reload();
-      message('Transaction saved');
+      message('Transaction saved', success: true);
     }
   }
 
@@ -2399,15 +2436,26 @@ class _HomeState extends State<Home> {
   Future<void> returnLine(Map<String, Object?> r, bool incoming) async {
     if (await returnDialog(context, store, r, incoming)) {
       await reload();
-      message('Return recorded');
+      message('Return recorded', success: true);
     }
   }
 
   Future<void> quickActions() async {
     final a = await showModalBottomSheet<String>(
       context: context,
+      useSafeArea: true,
+      isScrollControlled: true,
+      sheetAnimationStyle: MediaQuery.disableAnimationsOf(context)
+          ? AnimationStyle.noAnimation
+          : const AnimationStyle(
+              duration: Duration(milliseconds: 280),
+              reverseDuration: Duration(milliseconds: 220),
+            ),
       builder: (ctx) => SafeArea(
-        child: Wrap(
+        top: false,
+        child: ListView(
+          shrinkWrap: true,
+          primary: false,
           children: [
             for (final item in [
               ('sale', 'New sale', Icons.receipt_long),
@@ -2539,7 +2587,7 @@ class _HomeState extends State<Home> {
     try {
       await dialog(
         'Bulk edit fabrics',
-        (set) => [
+        (set, _) => [
           const Text(
             'Select fabrics. Category updates all selected; archiving is only allowed for zero-stock items.',
           ),
@@ -2576,7 +2624,7 @@ class _HomeState extends State<Home> {
     try {
       await dialog(
         'Record expense',
-        (_) => [
+        (_, _) => [
           field(cat, 'Category (e.g. transport)'),
           field(amount, 'Amount (PKR)', number: true),
           field(note, 'Notes'),
@@ -2719,7 +2767,7 @@ class _HomeState extends State<Home> {
         phone: await store.setting('business_phone', ''),
       );
     } catch (e) {
-      message('$e');
+      message('$e', error: true);
     }
   }
 
@@ -2727,7 +2775,7 @@ class _HomeState extends State<Home> {
     try {
       await saveFile('fabric-backup.json', utf8.encode(await store.snapshot()));
     } catch (e) {
-      message('$e');
+      message('$e', error: true);
     }
   }
 
@@ -2761,10 +2809,10 @@ class _HomeState extends State<Home> {
       if (ok == true) {
         await store.restore(utf8.decode(bytes));
         await reload();
-        message('Backup restored');
+        message('Backup restored', success: true);
       }
     } catch (e) {
-      message('$e');
+      message('$e', error: true);
     }
   }
 
@@ -2773,10 +2821,10 @@ class _HomeState extends State<Home> {
       final n = await importOpeningStock(context, store);
       if (n != null) {
         await reload();
-        message('$n products imported');
+        message('$n products imported', success: true);
       }
     } catch (e) {
-      message('$e');
+      message('$e', error: true);
     }
   }
 
@@ -2791,7 +2839,7 @@ class _HomeState extends State<Home> {
       if (!mounted) return;
       await dialog(
         'Automatic backups',
-        (set) => [
+        (set, _) => [
           SwitchListTile(
             value: auto,
             onChanged: (v) => set(() => auto = v),
@@ -2821,7 +2869,7 @@ class _HomeState extends State<Home> {
     try {
       await widget.onDemo();
     } catch (e) {
-      message('Could not open demo workspace: $e');
+      message('Could not open demo workspace: $e', error: true);
     }
   }
 
